@@ -1,0 +1,23 @@
+{
+  "umbral_interes": 50,
+  "max_avisos_por_pasada": 8,
+  "avisar_subidas": true,
+  "avisar_cierre_min": 120,
+  "marcas": ["Rolex", "Omega", "Cartier", "Patek Philippe", "Audemars Piguet",
+             "Jaeger-LeCoultre", "IWC", "Breitling", "Tudor", "Vacheron",
+             "Louis Vuitton", "Hermès", "Chanel", "Dior", "Gucci", "Prada",
+             "Van Cleef", "Tiffany", "Bulgari", "Bvlgari", "Chopard",
+             "Air Jordan", "Nike", "Yeezy", "Balenciaga"],
+  "palabras_clave": ["certificado", "IGI", "GIA", "nuevo con etiquetas", "NUEVO",
+                     "edición limitada", "limited edition", "PSA", "sin precio de reserva"],
+  "feeds": [
+    "https://www.catawiki.com/es/c/299-relojes-de-pulsera-plumas-boligrafos-y-encendedores",
+    "https://www.catawiki.com/es/c/714-joyeria-y-piedras-preciosas",
+    "https://www.catawiki.com/es/c/721-moda",
+    "https://www.catawiki.com/es/x/725411-louis-vuitton-moda-joyeria-y-relojes",
+    "https://www.catawiki.com/es/x/725407-hermes-moda-joyeria-y-relojes",
+    "https://www.catawiki.com/es/x/725409-cartier-moda-joyeria-y-relojes",
+    "https://www.catawiki.com/es/x/1347-relojes-rolex",
+    "https://www.catawiki.com/es/x/1331-relojes-omega"
+  ]
+}
