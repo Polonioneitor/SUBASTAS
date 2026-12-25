@@ -32,6 +32,12 @@ def limpiar_state(st, dias=14):
                    if ahora - v.get("visto", ahora) < dias * 86400}
 
 # ---------------- scraping ----------------
+def comprobar_acceso(response, contexto):
+    if response.status_code in (401, 403, 429):
+        raise SystemExit(f"[{contexto}] Catawiki HTTP {response.status_code}; acceso denegado o limitado, monitor detenido.")
+    response.raise_for_status()
+
+
 def sesion():
     s = requests.Session()
     s.headers.update(HEADERS)
@@ -40,14 +46,16 @@ def sesion():
         try:
             from bs4 import BeautifulSoup as BS
             r = s.get(f"{BASE}/es/users/sign_in", timeout=30)
+            comprobar_acceso(r, "login")
             token = (BS(r.text, "lxml").find("meta", {"name": "csrf-token"}) or {}).get("content")
             if token:
-                s.post(f"{BASE}/es/users/sign_in",
+                respuesta = s.post(f"{BASE}/es/users/sign_in",
                        data={"user[email]": email, "user[password]": pw,
                              "authenticity_token": token, "commit": "Iniciar sesión"},
                        timeout=30)
+                comprobar_acceso(respuesta, "login")
         except Exception as e:
-            print(f"[login] anónimo ({e})")
+            print(f"[login] no verificado ({type(e).__name__})")
     return s
 
 def extraer_lotes(html):
@@ -124,7 +132,9 @@ def enviar(webhook, embeds):
                       timeout=30)
     if r.status_code == 429:
         time.sleep(int(r.headers.get("Retry-After", 3)))
-        requests.post(webhook, json={"embeds": embeds[:10]}, timeout=30)
+        r = requests.post(webhook, json={"embeds": embeds[:10]}, timeout=30)
+    if not 200 <= r.status_code < 300:
+        raise SystemExit(f"Discord HTTP {r.status_code}: avisos no confirmados.")
 
 def make_embed(lot, tipo, score=None):
     color = {"abierto": 0x2ecc71, "subida": 0xf1c40f, "cierre": 0xe74c3c}.get(tipo, 0x95a5a6)
@@ -147,20 +157,27 @@ def make_embed(lot, tipo, score=None):
 # ---------------- main ----------------
 def run():
     cfg = json.load(open("config.json", encoding="utf-8"))
-    webhook = os.environ["DISCORD_WEBHOOK"]
+    webhook = os.environ.get("DISCORD_WEBHOOK")
+    if not webhook:
+        raise SystemExit("Falta el secret DISCORD_WEBHOOK.")
     st = cargar_state()
     s = sesion()
     ahora = time.time()
     nuevos, subidas, por_cerrar = [], [], []
+    feeds_ok = 0
+    lotes_leidos = 0
 
     for url in cfg["feeds"]:
         try:
             r = s.get(url, timeout=30)
-            r.raise_for_status()
+            comprobar_acceso(r, "feed")
         except Exception as ex:
-            print(f"[feed] {url}: {ex}")
+            print(f"[feed] {url}: {type(ex).__name__}")
             continue
-        for lid, lot in extraer_lotes(r.text).items():
+        lotes = extraer_lotes(r.text)
+        feeds_ok += 1
+        lotes_leidos += len(lotes)
+        for lid, lot in lotes.items():
             lot["url"] = f"{BASE}/es/l/{lid}"
             prev = st["lotes"].get(lid)
             if prev is None:
@@ -171,10 +188,17 @@ def run():
                 if cfg["avisar_subidas"] and lot["puja"] > (prev.get("puja") or 0) \
                         and lot["score"] >= cfg["umbral_interes"]:
                     subidas.append((prev.get("puja") or 0, lot))
-                st["lotes"][lid].update({k: lot[k] for k in
+                st["lotes"][lid].update({k: lot.get(k, prev.get(k)) for k in
                                          ("puja", "titulo", "cierre", "imagen")})
                 st["lotes"][lid]["visto"] = ahora
         time.sleep(1.5)
+
+    if feeds_ok == 0:
+        raise SystemExit("No se pudo leer ninguna categoría; no hay datos verificados.")
+    if lotes_leidos == 0:
+        raise SystemExit("No se pudieron verificar lotes; revisar el acceso o el formato de la fuente.")
+    if feeds_ok < len(cfg["feeds"]):
+        print(f"[feed] Cobertura parcial: {feeds_ok}/{len(cfg['feeds'])} categorías.")
 
     # 1) Lotes recién abiertos, solo los interesantes, ordenados por nota
     interesantes = sorted([l for l in nuevos if l["score"] >= cfg["umbral_interes"]],
