@@ -1,9 +1,11 @@
 """
 Monitor Catawiki -> Discord para Railway (worker en bucle).
+TLS de navegador real vía curl_cffi + proxy Proxiware por variables de entorno.
 """
 import json, os, re, time
 from datetime import datetime, timezone
 import requests
+from curl_cffi import requests as cffi_requests
 from bs4 import BeautifulSoup
 
 BASE = "https://www.catawiki.com"
@@ -31,19 +33,19 @@ UMBRAL = 50
 MAX_AVISOS = 8
 AVISAR_CIERRE_MIN = 120
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
-}
+PROXIES = None  # se configura en main()
 
 def obtener(s, url, reintentos=3):
     for i in range(reintentos):
         try:
-            r = s.get(url, timeout=40)
+            r = s.get(url, timeout=40, proxies=PROXIES)
             if r.status_code in (403, 503):
-                print(f"[{r.status_code}] {url} (intento {i+1})")
+                cuerpo = ""
+                try:
+                    cuerpo = r.text[:180].replace("\n", " ")
+                except Exception:
+                    pass
+                print(f"[{r.status_code}] {url} (intento {i+1}) cuerpo: {cuerpo}")
                 time.sleep(20 * (i + 1))
                 continue
             r.raise_for_status()
@@ -211,17 +213,24 @@ def pasada(s, st, webhook):
           f"siembra={'sí' if primera else 'no'}")
 
 def main():
+    global PROXIES
     webhook = os.environ["DISCORD_WEBHOOK"]
     st = cargar()
-    s = requests.Session()
-    s.headers.update(HEADERS)
     proxy_host = os.getenv("PROXY_HOST")
     if proxy_host:
-        url = f"http://{os.getenv('PROXY_USER')}:{os.getenv('PROXY_PASSWORD')}@{proxy_host}"
-        s.proxies.update({"http": url, "https": url})
+        _pu = f"http://{os.getenv('PROXY_USER')}:{os.getenv('PROXY_PASSWORD')}@{proxy_host}"
+        PROXIES = {"http": _pu, "https": _pu}
         print(f"[proxy] activo: {proxy_host}")
     else:
-        print("[proxy] NO configurado, salimos por la IP directa")
+        PROXIES = None
+        print("[proxy] NO configurado")
+    try:
+        _ip = cffi_requests.get("https://api.ipify.org?format=json",
+                                proxies=PROXIES, impersonate="chrome", timeout=20)
+        print("[ip de salida]", _ip.text)
+    except Exception as e:
+        print("[ip de salida] no se pudo comprobar:", e)
+    s = cffi_requests.Session(impersonate="chrome")
     while True:
         try:
             pasada(s, st, webhook)
